@@ -1,213 +1,245 @@
-<!DOCTYPE html>
-<html lang="en">
+﻿<!DOCTYPE html>
+<html lang="tr">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Autonomous Swarm UAV Avionics & APF Vector Guidance Simulator</title>
-  <meta name="description" content="Interactive 60 FPS Multi-UAV Swarm Simulator with Artificial Potential Field (APF) obstacle avoidance, leader-follower kinematics, and tactical geometry reconfiguration.">
+  <title>Blackhead Sürü İHA — 3D Gazebo Formasyon &amp; YKİ Simülatörü</title>
+  <meta name="description" content="Three.js tabanlı 3D Gazebo tarzı Sürü İHA Formasyon Navigasyonu, Drone Ekle/Çıkar, Kalkış/İniş ve Yer Kontrol İstasyonu (YKİ) simülatörü.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="theme-dark">
+<body>
 
-  <!-- ==================== AVIONICS TOP BAR ==================== -->
-  <header class="hud-header">
-    <div class="hud-left">
-      <div class="hud-badge">TACTICAL AVIONICS</div>
-      <div class="hud-title-group">
-        <span class="hud-title">SWARM UAV FORMATION GUIDANCE SIMULATOR</span>
-        <span class="hud-sub">LEADER-FOLLOWER KINEMATICS • ARTIFICIAL POTENTIAL FIELD (APF) • MAVLINK 2.0</span>
+  <!-- ==================== TOP GCS HEADER BAR ==================== -->
+  <header class="gcs-topbar">
+    <div class="topbar-left">
+      <a href="https://kadirmercan00.github.io/#projects" class="back-btn">← Portfolyoya Dön</a>
+      <span class="brand-pill">BLACKHEAD YKİ • 3D SIM</span>
+      <div class="topbar-titles">
+        <h1>Sürü İHA 3D Formasyon &amp; Görev Simülatörü</h1>
+        <span>PIXHAWK F450 • PYMAVLINK 10 HZ NED • ESP32 WI-FI MESH • ARUCO İNİŞ</span>
       </div>
     </div>
 
-    <div class="hud-right">
-      <div class="telemetry-pill">
-        <span class="pill-dot ok"></span>
-        <span class="pill-text">ESP-MESH: 10 Hz AD-HOC</span>
+    <div class="topbar-right">
+      <div class="status-chip">
+        <span class="chip-dot" id="stateDot"></span>
+        <span id="swarmStateBadge">YERDE • DISARMED</span>
       </div>
-      <div class="telemetry-pill">
-        <span class="pill-dot ok"></span>
-        <span class="pill-text">ARUCO TRACKING: LOCKED</span>
+      <div class="status-chip">
+        <span class="chip-label">AKTİF SÜRÜ:</span>
+        <strong id="droneCountBadge">3 İHA</strong>
       </div>
-      <div class="telemetry-pill">
-        <span class="pill-dot active"></span>
-        <span class="pill-text" id="hudSimFps">60 FPS</span>
+      <div class="status-chip mono-only">
+        <span class="chip-dot mesh"></span>
+        <span>ESP-MESH 115200</span>
+      </div>
+      <div class="status-chip mono-only">
+        <span id="fpsCounter">60 FPS</span>
       </div>
     </div>
   </header>
 
-  <!-- ==================== MAIN SIMULATOR LAYOUT ==================== -->
-  <main class="sim-container">
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <main class="gcs-workspace">
 
-    <!-- LEFT: Canvas Tactical Radar Display -->
-    <div class="canvas-panel">
-      <div class="canvas-header">
-        <div class="canvas-title">
-          <span>RADAR TACTICAL DISPLAY (NED COORD)</span>
-          <span class="canvas-hint">💡 Left-click anywhere to spawn/remove dynamic radar obstacles</span>
+    <!-- LEFT: 3D GAZEBO VIEWPORT -->
+    <section class="viewport-section">
+
+      <!-- Floating Top-Left Camera & Click Mode Toolbar -->
+      <div class="viewport-toolbar">
+        <div class="tool-group">
+          <span class="tool-group-lbl">KAMERA:</span>
+          <button class="vp-btn active" id="camPersp" onclick="setCameraPreset('gazebo')">3D Gazebo</button>
+          <button class="vp-btn" id="camTop" onclick="setCameraPreset('top')">Üstten Harita</button>
+          <button class="vp-btn" id="camFollow" onclick="setCameraPreset('follow')">Lider Takip</button>
         </div>
-        <div class="canvas-controls">
-          <label class="chk-label">
-            <input type="checkbox" id="chkShowVectors" checked> Show Force Vectors (F_att, F_rep, V_ned)
-          </label>
-          <label class="chk-label">
-            <input type="checkbox" id="chkShowTrails" checked> Flight Trails
-          </label>
-          <button class="btn-sm" onclick="clearObstacles()">Clear Obstacles</button>
-          <button class="btn-sm" onclick="resetSwarm()">Reset Swarm</button>
+
+        <div class="tool-group">
+          <span class="tool-group-lbl">SAHNE TIKLAMA:</span>
+          <button class="vp-btn mode-active" id="modeWaypoint" onclick="setClickMode('waypoint')">📍 Hedef Nokta (WP)</button>
+          <button class="vp-btn" id="modeObstacle" onclick="setClickMode('obstacle')">🚧 Engel Ekle/Sil</button>
+          <button class="vp-btn" onclick="clearObstacles()">Engelleri Temizle</button>
         </div>
       </div>
 
-      <div class="canvas-viewport">
-        <canvas id="radarCanvas"></canvas>
-      </div>
-    </div>
+      <!-- Three.js Mount Container -->
+      <div id="gazeboViewport" class="gazebo-canvas-wrap"></div>
 
-    <!-- RIGHT: Tactical Command & Telemetry Cockpit -->
-    <aside class="cockpit-sidebar">
-
-      <!-- PANEL 1: Formation Geometry Selector -->
-      <div class="cockpit-card">
-        <div class="card-header">
-          <h4>FORMATION GEOMETRY</h4>
-          <span class="badge-role">GEOMETRY STATE</span>
+      <!-- Floating Bottom-Left Controls Overlay Hint -->
+      <div class="viewport-hud-footer">
+        <div class="hud-help">
+          <span><strong>Sol Sürükle:</strong> 360° Döndür</span>
+          <span>•</span>
+          <span><strong>Sağ Sürükle:</strong> Kaydır</span>
+          <span>•</span>
+          <span><strong>Tekerlek:</strong> Yakınlaştır</span>
+          <span>•</span>
+          <span><strong>Zemine Tıkla:</strong> Sürüye Hedef Ver</span>
+          <span>•</span>
+          <span><strong>W A S D / Oklar:</strong> Manuel Uçuş</span>
         </div>
-        <div class="formation-btn-grid">
-          <button class="form-btn active" id="btnFormV" onclick="setFormation('v_formation')">
-            <span class="btn-icon">▲</span>
-            <span class="btn-text">V-Shape (Wedge)</span>
-          </button>
-          <button class="form-btn" id="btnFormColumn" onclick="setFormation('column')">
-            <span class="btn-icon">❙❙</span>
-            <span class="btn-text">Column (Trail)</span>
-          </button>
-          <button class="form-btn" id="btnFormEchelon" onclick="setFormation('echelon')">
-            <span class="btn-icon">╱</span>
-            <span class="btn-text">Echelon (Line)</span>
-          </button>
-          <button class="form-btn" id="btnFormDiamond" onclick="setFormation('diamond')">
-            <span class="btn-icon">◆</span>
-            <span class="btn-text">Diamond Wing</span>
-          </button>
+        <div class="hud-PendingBanner" id="pendingPreviewBanner" style="display:none;">
+          Yeni formasyon önizleniyor — uygulamak için <strong>FORMASYON KOMUTU GÖNDER</strong> butonuna basın.
         </div>
       </div>
+    </section>
 
-      <!-- PANEL 2: Flight Path Controller -->
-      <div class="cockpit-card">
-        <div class="card-header">
-          <h4>LEADER FLIGHT MISSION</h4>
-          <span class="badge-role">WAYPOINT MODE</span>
+    <!-- RIGHT: PYQT5-STYLE BLACKHEAD GCS CONTROL SIDEBAR -->
+    <aside class="gcs-sidebar">
+
+      <!-- 1. FLEET ADD / REMOVE & LIVE ROSTER -->
+      <div class="gcs-panel">
+        <div class="panel-header">
+          <h3>🚁 Sürü Filosu (Araçlar)</h3>
+          <span class="panel-sub">2 – 7 İHA</span>
         </div>
-        <div class="mission-btn-group">
-          <button class="mission-btn active" id="btnPatrolCircle" onclick="setLeaderFlightMode('circle')">
-            Autonomous Orbit Patrol
+
+        <div class="fleet-btn-row">
+          <button class="gcs-btn btn-blue" id="btnAddDrone" onclick="addDrone()">+ Drone Ekle</button>
+          <button class="gcs-btn btn-slate" id="btnRemoveDrone" onclick="removeDrone()">− Drone Çıkar</button>
+        </div>
+
+        <div class="drone-roster" id="droneRoster"></div>
+      </div>
+
+      <!-- 2. FLIGHT LIFECYCLE (ARM / TAKEOFF / LAND / ARUCO) -->
+      <div class="gcs-panel">
+        <div class="panel-header">
+          <h3>🛫 Kalkış &amp; Görev Kontrolü</h3>
+          <span class="panel-sub">PIXHAWK GUIDED</span>
+        </div>
+
+        <div class="flight-btn-grid">
+          <button class="gcs-btn btn-emerald" id="btnTakeoff" onclick="commandTakeoff()">
+            🛫 ARM + KALKIŞ
           </button>
-          <button class="mission-btn" id="btnPatrolFigure8" onclick="setLeaderFlightMode('figure8')">
-            Figure-8 Recon Pattern
+          <button class="gcs-btn btn-amber" id="btnLand" onclick="commandLand()">
+            🛬 İNİŞ (LAND)
           </button>
-          <button class="mission-btn" id="btnFollowMouse" onclick="setLeaderFlightMode('mouse')">
-            Tactical Cursor Tracking
+          <button class="gcs-btn btn-slate" onclick="commandRTL()">
+            🏠 Pedlere Dön (RTL)
+          </button>
+          <button class="gcs-btn btn-cyan" onclick="commandArucoLanding()">
+            🎯 ArUco Hedef İnişi
           </button>
         </div>
       </div>
 
-      <!-- PANEL 3: APF Math Coefficients Tuning -->
-      <div class="cockpit-card">
-        <div class="card-header">
-          <h4>APF VECTOR COEFFICIENTS</h4>
-          <span class="badge-role">TUNING</span>
+      <!-- 3. FORMATION GEOMETRY & ANGLE / SPACING TUNING -->
+      <div class="gcs-panel">
+        <div class="panel-header">
+          <h3>📐 Formasyon &amp; Açı Ayarları</h3>
+          <span class="panel-sub">ÖNİZLE &amp; GÖNDER</span>
         </div>
-        <div class="param-slider-group">
-          <div class="param-row">
-            <div class="param-info">
-              <span>Attractive Gain (k_att):</span>
-              <strong id="valKatt">1.4</strong>
+
+        <div class="formation-grid">
+          <button class="form-card active" id="form_v_triangle" onclick="selectFormationDraft('v_triangle')">
+            <span class="form-shape">▲</span>
+            <span>Üçgen (V)</span>
+          </button>
+          <button class="form-card" id="form_inv_triangle" onclick="selectFormationDraft('inv_triangle')">
+            <span class="form-shape">▼</span>
+            <span>Ters Üçgen</span>
+          </button>
+          <button class="form-card" id="form_line" onclick="selectFormationDraft('line')">
+            <span class="form-shape">━</span>
+            <span>Çizgi (Line)</span>
+          </button>
+          <button class="form-card" id="form_arrow" onclick="selectFormationDraft('arrow')">
+            <span class="form-shape">◆</span>
+            <span>Okbaşı / Elmas</span>
+          </button>
+        </div>
+
+        <div class="slider-stack">
+          <div class="slider-item">
+            <div class="slider-lbl">
+              <span>Formasyon Açısı:</span>
+              <strong id="lblAngle">60°</strong>
             </div>
-            <input type="range" id="sliderKatt" min="0.5" max="3.0" step="0.1" value="1.4" oninput="updateApfParams()">
+            <input type="range" id="inpAngle" min="20" max="140" step="5" value="60" oninput="onDraftParamChange()">
           </div>
 
-          <div class="param-row">
-            <div class="param-info">
-              <span>Repulsive Gain (k_rep):</span>
-              <strong id="valKrep">55.0</strong>
+          <div class="slider-item">
+            <div class="slider-lbl">
+              <span>Dron Aralığı (Mesafe):</span>
+              <strong id="lblSpacing">8.0 m</strong>
             </div>
-            <input type="range" id="sliderKrep" min="10" max="120" step="5" value="55" oninput="updateApfParams()">
+            <input type="range" id="inpSpacing" min="4" max="18" step="0.5" value="8" oninput="onDraftParamChange()">
           </div>
 
-          <div class="param-row">
-            <div class="param-info">
-              <span>Obstacle Influence (d_0):</span>
-              <strong id="valD0">80 px</strong>
+          <div class="slider-item">
+            <div class="slider-lbl">
+              <span>Formasyon Yönü (Yaw):</span>
+              <strong id="lblYaw">0°</strong>
             </div>
-            <input type="range" id="sliderD0" min="40" max="150" step="5" value="80" oninput="updateApfParams()">
+            <input type="range" id="inpYaw" min="0" max="355" step="5" value="0" oninput="onDraftParamChange()">
+          </div>
+
+          <div class="slider-item">
+            <div class="slider-lbl">
+              <span>Hedef İrtifa:</span>
+              <strong id="lblAlt">10.0 m</strong>
+            </div>
+            <input type="range" id="inpAlt" min="4" max="24" step="1" value="10" oninput="onDraftParamChange()">
+          </div>
+
+          <div class="slider-item">
+            <div class="slider-lbl">
+              <span>Uçuş Hızı:</span>
+              <strong id="lblSpeed">4.5 m/s</strong>
+            </div>
+            <input type="range" id="inpSpeed" min="2" max="10" step="0.5" value="4.5" oninput="onDraftParamChange()">
+          </div>
+        </div>
+
+        <button class="gcs-btn btn-send-cmd" id="btnSendFormation" onclick="sendFormationCommand()">
+          🚀 FORMASYON KOMUTU GÖNDER
+        </button>
+      </div>
+
+      <!-- 4. NAVIGATION / PATROL & DIRECTIONAL NUDGE -->
+      <div class="gcs-panel">
+        <div class="panel-header">
+          <h3>🧭 Hareket &amp; Rota Komutları</h3>
+          <span class="panel-sub">NED HIZ / WP</span>
+        </div>
+
+        <div class="dpad-wrap">
+          <div class="dpad-grid">
+            <span></span>
+            <button class="dpad-btn" onclick="nudgeSwarm(0, 10)" title="Kuzey / İleri (+10m)">▲ İLERİ</button>
+            <span></span>
+            <button class="dpad-btn" onclick="nudgeSwarm(-10, 0)" title="Batı / Sol (-10m)">◄ SOL</button>
+            <button class="dpad-btn center" id="btnPatrol" onclick="toggleAutoPatrol()" title="Otonom Daire Devriye">⟳ DEVRİYE</button>
+            <button class="dpad-btn" onclick="nudgeSwarm(10, 0)" title="Doğu / Sağ (+10m)">SAĞ ►</button>
+            <span></span>
+            <button class="dpad-btn" onclick="nudgeSwarm(0, -10)" title="Güney / Geri (-10m)">▼ GERİ</button>
+            <span></span>
           </div>
         </div>
       </div>
 
-      <!-- PANEL 4: Swarm Real-Time Telemetry Stream -->
-      <div class="cockpit-card telemetry-card">
-        <div class="card-header">
-          <h4>REAL-TIME AVIONICS HUD</h4>
-          <span class="badge-sub">PyMAVLink 10Hz</span>
+      <!-- 5. ESP32 WI-FI MESH & MAVLINK COMMAND LOG -->
+      <div class="gcs-panel log-panel">
+        <div class="panel-header">
+          <h3>📡 Log / ESP-Mesh Mesajları</h3>
+          <button class="clear-log-btn" onclick="clearMeshLog()">Temizle</button>
         </div>
-        <div class="telemetry-table">
-          <div class="telem-row header">
-            <span>UAV ID</span>
-            <span>ROLE</span>
-            <span>SPEED</span>
-            <span>OFFSET ERR</span>
-            <span>STATUS</span>
-          </div>
-
-          <div class="telem-row uav-leader">
-            <span class="uav-badge leader">DRONE 0</span>
-            <span>LEADER</span>
-            <span id="speed0">2.4 m/s</span>
-            <span>-</span>
-            <span class="stat-tag ok">GUIDED</span>
-          </div>
-
-          <div class="telem-row uav-follower">
-            <span class="uav-badge f1">DRONE 1</span>
-            <span>PORT</span>
-            <span id="speed1">2.5 m/s</span>
-            <span id="err1">0.12 m</span>
-            <span class="stat-tag ok" id="statTag1">IN FORM</span>
-          </div>
-
-          <div class="telem-row uav-follower">
-            <span class="uav-badge f2">DRONE 2</span>
-            <span>STARBOARD</span>
-            <span id="speed2">2.4 m/s</span>
-            <span id="err2">0.15 m</span>
-            <span class="stat-tag ok" id="statTag2">IN FORM</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- PANEL 5: Vector Legend -->
-      <div class="cockpit-card legend-card">
-        <div class="legend-items">
-          <div class="legend-item">
-            <span class="legend-line line-att"></span>
-            <span>F_att (Attractive to Formation Slot)</span>
-          </div>
-          <div class="legend-item">
-            <span class="legend-line line-rep"></span>
-            <span>F_rep (Repulsive Obstacle Field)</span>
-          </div>
-          <div class="legend-item">
-            <span class="legend-line line-vel"></span>
-            <span>Resultant Velocity Vector (V_ned)</span>
-          </div>
-        </div>
+        <div class="mesh-log-box" id="meshLogBox"></div>
       </div>
 
     </aside>
+
   </main>
 
+  <!-- Three.js WebGL Library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="js/simulator.js"></script>
 </body>
 </html>
+
