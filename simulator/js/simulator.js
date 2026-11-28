@@ -2,7 +2,7 @@
  * ============================================================
  * SWARM UAV FORMATION GUIDANCE & APF SIMULATOR ENGINE (60 FPS)
  * Real-Time Leader-Follower Kinematics, APF Vector Physics & Tactical HUD
- * Author: Kadir Mercan (Mercan Studio)
+ * Author: Kadir Mercan
  * ============================================================
  */
 

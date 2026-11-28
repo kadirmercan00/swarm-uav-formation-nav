@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.pyo
+.vscode/
+.idea/
+TEKNOFEST Sürü İHA/
+SWARM-UAV-main/
