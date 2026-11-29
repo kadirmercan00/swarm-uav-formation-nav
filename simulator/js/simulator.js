@@ -64,13 +64,13 @@
   const previewRings = [];
   const padMeshes = [];
 
-  // Custom Smooth Gazebo Camera State
+  // Custom Smooth Gazebo Camera State (Start behind H0..H6 looking North +Z)
   const camCtrl = {
     mode: 'gazebo', // 'gazebo' | 'top' | 'follow'
     target: new THREE.Vector3(0, 3, -4),
-    theta: 0.52,    // Horizontal orbit angle (rad)
-    phi: 0.96,      // Polar angle from +Y (rad)
-    radius: 46,
+    theta: Math.PI - 0.36, // Look from -Z toward +Z (North up-screen, H0 foreground)
+    phi: 0.98,             // Polar angle from +Y (rad)
+    radius: 44,
     isDragging: false,
     dragButton: 0,
     downX: 0,
@@ -567,7 +567,19 @@
     syncPreviewRings();
   };
 
-  window.nudgeSwarm = function (dx, dz) {
+  function getCameraBasisXZ() {
+    const fwdX = -Math.sin(camCtrl.theta);
+    const fwdZ = -Math.cos(camCtrl.theta);
+    const rightX = Math.cos(camCtrl.theta);
+    const rightZ = -Math.sin(camCtrl.theta);
+    return { fwdX, fwdZ, rightX, rightZ };
+  }
+
+  window.nudgeSwarm = function (screenRightMeters, screenFwdMeters) {
+    const { fwdX, fwdZ, rightX, rightZ } = getCameraBasisXZ();
+    const dx = rightX * screenRightMeters + fwdX * screenFwdMeters;
+    const dz = rightZ * screenRightMeters + fwdZ * screenFwdMeters;
+
     swarm.autoPatrol = false;
     document.getElementById('btnPatrol').classList.remove('active');
     swarm.center.x = THREE.MathUtils.clamp(swarm.center.x + dx, -42, 42);
@@ -596,13 +608,13 @@
     document.querySelectorAll('#camPersp, #camTop, #camFollow').forEach(b => b.classList.remove('active'));
     if (mode === 'gazebo') {
       document.getElementById('camPersp').classList.add('active');
-      camCtrl.theta = 0.52;
-      camCtrl.phi = 0.96;
-      camCtrl.radius = 46;
+      camCtrl.theta = Math.PI - 0.36;
+      camCtrl.phi = 0.98;
+      camCtrl.radius = 44;
       camCtrl.target.set(0, 3, -4);
     } else if (mode === 'top') {
       document.getElementById('camTop').classList.add('active');
-      camCtrl.theta = 0;
+      camCtrl.theta = Math.PI;
       camCtrl.phi = 0.06;
       camCtrl.radius = 68;
       camCtrl.target.set(0, 0, -2);
@@ -712,7 +724,7 @@
     axesGroup.add(makeAxis(new THREE.Vector3(0, 0, 5), 0x10b981));
     scene.add(axesGroup);
 
-    // Launch Helipads H0..H6
+    // Launch Helipads H0..H6 (Oriented upright when looking North +Z)
     LAUNCH_PADS.forEach((p, idx) => {
       const padMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(3.4, 3.4),
@@ -722,7 +734,9 @@
           opacity: idx < 3 ? 0.95 : 0.25
         })
       );
+      padMesh.rotation.order = 'YXZ';
       padMesh.rotation.x = -Math.PI / 2;
+      padMesh.rotation.z = Math.PI;
       padMesh.position.set(p.x, 0.03, p.z);
       scene.add(padMesh);
       padMeshes.push(padMesh);
@@ -933,20 +947,24 @@
 
   // ─── 9. PHYSICS, 3D APF AVOIDANCE & PROP ANIMATION LOOP ──────
   function stepPhysics(dt) {
-    // Keyboard WASD / Arrow manual swarm translation
-    let moveX = 0;
-    let moveZ = 0;
-    if (keysPressed['w'] || keysPressed['arrowup']) moveZ += 1;
-    if (keysPressed['s'] || keysPressed['arrowdown']) moveZ -= 1;
-    if (keysPressed['a'] || keysPressed['arrowleft']) moveX += 1;
-    if (keysPressed['d'] || keysPressed['arrowright']) moveX -= 1;
+    // Camera-Relative Keyboard WASD / Arrow Manual Swarm Control
+    let screenFwd = 0;
+    let screenRight = 0;
+    if (keysPressed['w'] || keysPressed['arrowup']) screenFwd += 1;
+    if (keysPressed['s'] || keysPressed['arrowdown']) screenFwd -= 1;
+    if (keysPressed['d'] || keysPressed['arrowright']) screenRight += 1;
+    if (keysPressed['a'] || keysPressed['arrowleft']) screenRight -= 1;
 
-    if ((moveX !== 0 || moveZ !== 0) && swarm.state === 'AIRBORNE') {
+    if ((screenFwd !== 0 || screenRight !== 0) && swarm.state === 'AIRBORNE') {
       swarm.autoPatrol = false;
       document.getElementById('btnPatrol').classList.remove('active');
-      const spd = swarm.maxSpeed * dt * 1.4;
-      swarm.center.x = THREE.MathUtils.clamp(swarm.center.x - moveX * spd, -44, 44);
-      swarm.center.z = THREE.MathUtils.clamp(swarm.center.z + moveZ * spd, -44, 44);
+      const { fwdX, fwdZ, rightX, rightZ } = getCameraBasisXZ();
+      const spd = swarm.maxSpeed * dt * 1.6;
+      const len = Math.hypot(screenFwd, screenRight);
+      const nf = screenFwd / len;
+      const nr = screenRight / len;
+      swarm.center.x = THREE.MathUtils.clamp(swarm.center.x + (rightX * nr + fwdX * nf) * spd, -44, 44);
+      swarm.center.z = THREE.MathUtils.clamp(swarm.center.z + (rightZ * nr + fwdZ * nf) * spd, -44, 44);
       waypointBeaconGroup.position.set(swarm.center.x, 0, swarm.center.z);
       syncPreviewRings();
     }
